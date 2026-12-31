@@ -1,0 +1,20 @@
+// Room for thin parts: measure every wall and every gap of a model, then stretch each direction just where something thin needs it.
+// Stretching along an axis cannot change the genus. Included by solver.hpp after fine.hpp.
+#pragma once
+#include <random>
+namespace gs {
+struct Stretch { static const int B = 160; double lo[3], hi[3], at[3][B + 1]; double plain = 1; // at: where each slice of the original goes, in cells from the middle; plain: cells per unit of the unstretched view
+  double to(int q, double x) const { double t = clampd((x - lo[q]) / (hi[q] - lo[q]) * B, 0, B); int i = min(B - 1, (int)t); return at[q][i] + (at[q][i + 1] - at[q][i]) * (t - i); }
+  double back(int q, double y) const { int i = int(std::upper_bound(at[q], at[q] + B + 1, y) - at[q]) - 1; i = max(0, min(B - 1, i)); return lo[q] + (hi[q] - lo[q]) * (i + (y - at[q][i]) / (at[q][i + 1] - at[q][i])) / B; } };
+// Returns how comfortably the thinnest part is resolved at ball radius r: 1 or more is enough.
+inline double planStretch(const Model& M, double r, Stretch& S, const std::function<void()>& check) {
+  for (int q = 0; q < 3; q++) S.lo[q] = 1e9, S.hi[q] = -1e9; for (size_t i = 0; i < M.unit.size(); i++) { S.lo[i % 3] = min(S.lo[i % 3], (double)M.unit[i]); S.hi[i % 3] = max(S.hi[i % 3], (double)M.unit[i]); }
+  Tree tree(M); const size_t nt = M.F.size() / 3; vector<double> area(nt + 1); vector<V> nn(nt); for (size_t i = 0; i < nt; i++) { V a = tree.p(M.F[i * 3]), c = cross(tree.p(M.F[i * 3 + 1]) - a, tree.p(M.F[i * 3 + 2]) - a); double l = len(c); nn[i] = l > 0 ? c * (1 / l) : V{}; area[i + 1] = area[i] + l; }
+  vector<vector<double>> need(3, vector<double>(Stretch::B, 1.)); std::mt19937 rng(3); std::uniform_real_distribution<double> R(0, 1); const int tries = 60000;
+  for (int k = 0; k < tries; k++) { if (k % 4096 == 0) check(); size_t i = k % 3 ? size_t(std::upper_bound(area.begin(), area.end(), R(rng) * area[nt]) - area.begin()) - 1 : size_t(R(rng) * nt); if (i >= nt || dot(nn[i], nn[i]) < .5) continue; double u = R(rng), v = R(rng); if (u + v > 1) u = 1 - u, v = 1 - v; V a = tree.p(M.F[i * 3]), p = a + (tree.p(M.F[i * 3 + 1]) - a) * u + (tree.p(M.F[i * 3 + 2]) - a) * v;
+    for (int side : {-1, 1}) { V d = nn[i] * side, m; double t = tree.cast(p + d * 1e-6, d, m); if (t > 1 || dot(m, nn[i]) > -.93 || t < 2e-4) continue; /* only walls and gaps with roughly parallel sides; a sharp edge is not thin */ const double cells = side < 0 ? 2.2 : 2.8; for (int q = 0; q < 3; q++) { double w = std::fabs(nn[i][q]); if (w < .35) continue; double s = cells * w / t, L = S.hi[q] - S.lo[q], x0 = p[q], x1 = p[q] + d[q] * t; if (x0 > x1) std::swap(x0, x1); int b0 = (int)clampd((x0 - S.lo[q]) / L * S.B, 0, S.B - 1), b1 = (int)clampd((x1 - S.lo[q]) / L * S.B, 0, S.B - 1); for (int b = b0; b <= b1; b++) need[q][b] = max(need[q][b], s); } } }
+  double ext = 0; for (int q = 0; q < 3; q++) { auto& n = need[q]; auto o = n; for (int b = 0; b < S.B; b++) for (int j = max(0, b - 1); j <= min(S.B - 1, b + 1); j++) n[b] = max(n[b], o[j]); double top = *std::max_element(n.begin(), n.end()); for (double& x : n) x = max(x, top * .12); for (int it = 0; it < 3; it++) { o = n; for (int b = 0; b < S.B; b++) n[b] = max(o[b], (o[max(0, b - 1)] + o[b] * 2 + o[min(S.B - 1, b + 1)]) * .25); } double sum = 0; S.at[q][0] = 0; for (int b = 0; b < S.B; b++) S.at[q][b + 1] = sum += n[b] * (S.hi[q] - S.lo[q]) / S.B; for (double& x : S.at[q]) x -= sum / 2; }
+  { double big = max({S.at[0][S.B], S.at[1][S.B], S.at[2][S.B]}); for (auto& a : S.at) { double f = max(1., .32 * big / max(1e-9, a[S.B])); for (double& x : a) x *= f; } } /* and a flat model gets some body */
+  for (size_t i = 0; i < M.unit.size(); i += 3) { V p{S.to(0, M.unit[i]), S.to(1, M.unit[i + 1]), S.to(2, M.unit[i + 2])}; ext = max(ext, len(p)); } const double k = r / ext; for (auto& a : S.at) for (double& x : a) x *= k; return k; }
+inline Model stretched(const Model& M, const Stretch& S) { Model m = M; m.ext = 0; for (size_t i = 0; i < m.unit.size(); i += 3) { V p; for (int q = 0; q < 3; q++) m.unit[i + q] = (float)(p[q] = S.to(q, M.unit[i + q])); m.ext = max(m.ext, len(p)); } return m; }
+}

@@ -1,0 +1,5 @@
+genus-solver
+genus-solver.x86_64
+*.o
+*.avi
+*.mp4

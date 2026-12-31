@@ -1,0 +1,50 @@
+// Video files. With ffmpeg on the system: H.264 in an .mp4. Without it: motion JPEG in an .avi, written right here.
+#pragma once
+#include <array>
+#include <cmath>
+#include <csignal>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <string>
+#include <vector>
+
+class Jpeg { // baseline JPEG, full colour resolution, standard tables
+  struct Code { uint16_t c; uint8_t n; }; Code dc[2][12], ac[2][256]; uint8_t q[2][64]; float div[2][64]; std::vector<uint8_t> o, head; uint32_t bits = 0; int nb = 0;
+  static constexpr uint8_t Z[64] = {0,1,8,16,9,2,3,10,17,24,32,25,18,11,4,5,12,19,26,33,40,48,41,34,27,20,13,6,7,14,21,28,35,42,49,56,57,50,43,36,29,22,15,23,30,37,44,51,58,59,52,45,38,31,39,46,53,60,61,54,47,55,62,63};
+  void put(Code c) { for (int i = c.n - 1; i >= 0; i--) { bits = bits << 1 | (c.c >> i & 1); if (++nb == 8) { o.push_back((uint8_t)bits); if ((bits & 255) == 255) o.push_back(0); bits = 0; nb = 0; } } }
+  static void dct(float* d, int s) { float t[8]; for (int i = 0; i < 4; i++) { t[i] = d[i * s] + d[(7 - i) * s]; t[7 - i] = d[i * s] - d[(7 - i) * s]; } float a = t[0] + t[3], b = t[0] - t[3], c = t[1] + t[2], e = t[1] - t[2]; d[0] = a + c; d[4 * s] = a - c; float z = (e + b) * .707106781f; d[2 * s] = b + z; d[6 * s] = b - z; a = t[4] + t[5]; c = t[5] + t[6]; e = t[6] + t[7]; float z5 = (a - e) * .382683433f, z2 = .5411961f * a + z5, z4 = 1.306562965f * e + z5, z3 = c * .707106781f, p = t[7] + z3, r = t[7] - z3; d[5 * s] = r + z2; d[3 * s] = r - z2; d[s] = p + z4; d[7 * s] = p - z4; }
+ public:
+  explicit Jpeg(int quality) {
+    static const uint8_t LQ[64] = {16,11,10,16,24,40,51,61,12,12,14,19,26,58,60,55,14,13,16,24,40,57,69,56,14,17,22,29,51,87,80,62,18,22,37,56,68,109,103,77,24,35,55,64,81,104,113,92,49,64,78,87,103,121,120,101,72,92,95,98,112,100,103,99}, CQ[64] = {17,18,24,47,99,99,99,99,18,21,26,66,99,99,99,99,24,26,56,99,99,99,99,99,47,66,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99};
+    static const uint8_t DN[2][16] = {{0,1,5,1,1,1,1,1,1}, {0,3,1,1,1,1,1,1,1,1,1}}, AN[2][16] = {{0,2,1,3,3,2,4,3,5,5,4,4,0,0,1,125}, {0,2,1,2,4,4,3,4,7,5,4,4,0,1,2,119}};
+    static const uint8_t A0[162] = {1,2,3,0,4,17,5,18,33,49,65,6,19,81,97,7,34,113,20,50,129,145,161,8,35,66,177,193,21,82,209,240,36,51,98,114,130,9,10,22,23,24,25,26,37,38,39,40,41,42,52,53,54,55,56,57,58,67,68,69,70,71,72,73,74,83,84,85,86,87,88,89,90,99,100,101,102,103,104,105,106,115,116,117,118,119,120,121,122,131,132,133,134,135,136,137,138,146,147,148,149,150,151,152,153,154,162,163,164,165,166,167,168,169,170,178,179,180,181,182,183,184,185,186,194,195,196,197,198,199,200,201,202,210,211,212,213,214,215,216,217,218,225,226,227,228,229,230,231,232,233,234,241,242,243,244,245,246,247,248,249,250};
+    static const uint8_t A1[162] = {0,1,2,3,17,4,5,33,49,6,18,65,81,7,97,113,19,34,50,129,8,20,66,145,161,177,193,9,35,51,82,240,21,98,114,209,10,22,36,52,225,37,241,23,24,25,26,38,39,40,41,42,53,54,55,56,57,58,67,68,69,70,71,72,73,74,83,84,85,86,87,88,89,90,99,100,101,102,103,104,105,106,115,116,117,118,119,120,121,122,130,131,132,133,134,135,136,137,138,146,147,148,149,150,151,152,153,154,162,163,164,165,166,167,168,169,170,178,179,180,181,182,183,184,185,186,194,195,196,197,198,199,200,201,202,210,211,212,213,214,215,216,217,218,226,227,228,229,230,231,232,233,234,242,243,244,245,246,247,248,249,250};
+    static const float S[8] = {1, 1.387039845f, 1.306562965f, 1.175875602f, 1, .785694958f, .5411961f, .275899379f}; const int sc = quality < 50 ? 5000 / quality : 200 - quality * 2; for (int k = 0; k < 64; k++) for (int t = 0; t < 2; t++) { int v = ((t ? CQ : LQ)[k] * sc + 50) / 100; q[t][k] = (uint8_t)(v < 1 ? 1 : v > 255 ? 255 : v); div[t][k] = 1 / (q[t][k] * S[k / 8] * S[k % 8] * 8); }
+    auto table = [](const uint8_t* n, const uint8_t* v, Code* to) { uint16_t c = 0; for (int l = 0; l < 16; l++) { for (int i = 0; i < n[l]; i++) to[*v++] = {c++, uint8_t(l + 1)}; c <<= 1; } }; uint8_t seq[12]; for (int i = 0; i < 12; i++) seq[i] = (uint8_t)i; for (int t = 0; t < 2; t++) { table(DN[t], seq, dc[t]); table(AN[t], t ? A1 : A0, ac[t]); }
+    auto b = [&](std::initializer_list<int> l) { for (int x : l) head.push_back((uint8_t)x); }; b({255, 0xD8, 255, 0xE0, 0, 16, 'J', 'F', 'I', 'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 255, 0xDB, 0, 132}); for (int t = 0; t < 2; t++) { b({t}); for (int k : Z) b({q[t][k]}); } b({255, 0xC4, 1, 0xA2}); for (int t = 0; t < 2; t++) { b({t}); head.insert(head.end(), DN[t], DN[t] + 16); head.insert(head.end(), seq, seq + 12); b({16 + t}); head.insert(head.end(), AN[t], AN[t] + 16); head.insert(head.end(), t ? A1 : A0, (t ? A1 : A0) + 162); } }
+  const std::vector<uint8_t>& encode(const uint32_t* px, int w, int h) { o = head; for (int x : {255, 0xC0, 0, 17, 8, h >> 8, h & 255, w >> 8, w & 255, 3, 1, 0x11, 0, 2, 0x11, 1, 3, 0x11, 1, 255, 0xDA, 0, 12, 3, 1, 0, 2, 0x11, 3, 0x11, 0, 63, 0}) o.push_back((uint8_t)x); bits = 0; nb = 0; int last[3] = {}; float B[3][64];
+    for (int y = 0; y < h; y += 8) for (int x = 0; x < w; x += 8) { for (int j = 0; j < 8; j++) for (int i = 0; i < 8; i++) { uint32_t p = px[size_t(std::min(y + j, h - 1)) * w + std::min(x + i, w - 1)]; float r = p >> 16 & 255, g = p >> 8 & 255, b = p & 255; int k = j * 8 + i; B[0][k] = .299f * r + .587f * g + .114f * b - 128; B[1][k] = -.168736f * r - .331264f * g + .5f * b; B[2][k] = .5f * r - .418688f * g - .081312f * b; }
+      for (int c = 0; c < 3; c++) { int t = c > 0; for (int i = 0; i < 8; i++) dct(B[c] + i * 8, 1); for (int i = 0; i < 8; i++) dct(B[c] + i, 8); int v[64]; for (int k = 0; k < 64; k++) v[k] = (int)std::lround(B[c][Z[k]] * div[t][Z[k]]); auto num = [&](int a) { int m = std::abs(a), n = 0; while (m) { n++; m >>= 1; } return Code{uint16_t((a < 0 ? a - 1 : a) & ((1 << n) - 1)), (uint8_t)n}; }; Code d = num(v[0] - last[c]); last[c] = v[0]; put(dc[t][d.n]); put(d); int end = 63; while (end && !v[end]) end--; for (int k = 1, z = 0; k <= end; k++) { if (!v[k]) { z++; continue; } while (z > 15) { put(ac[t][240]); z -= 16; } Code n = num(v[k]); put(ac[t][z * 16 + n.n]); put(n); z = 0; } if (end < 63) put(ac[t][0]); } }
+    if (nb) put({127, uint8_t(8 - nb)});
+    o.push_back(255); o.push_back(0xD9); return o; } };
+
+class Video {
+  FILE* pipe = nullptr; std::fstream avi; Jpeg jpg{93}; std::vector<uint32_t> index; int w = 0, h = 0, fps = 30; uint32_t frames = 0, big = 0; bool bad = false;
+  void u32(uint32_t v) { avi.write((char*)&v, 4); } void tag(const char* s) { avi.write(s, 4); } void u16(uint16_t v) { avi.write((char*)&v, 2); }
+  static std::string encoder() { static std::string found = [] { std::string all; char b[512]; if (FILE* p = popen("ffmpeg -hide_banner -encoders 2>/dev/null", "r")) { while (fgets(b, sizeof b, p)) all += b; pclose(p); } for (const char* e : {"libx264", "libopenh264", "mpeg4"}) if (all.find(std::string(" ") + e + " ") != std::string::npos) return std::string(e); return std::string(); }(); return found; }
+ public:
+  std::string path;
+  static const char* kind() { return encoder().empty() ? "avi" : "mp4"; }
+  bool open(const std::string& to, int W, int H, int rate = 30) { path = to; w = W; h = H; fps = rate; signal(SIGPIPE, SIG_IGN); bool plain = path.size() > 4 && path.substr(path.size() - 4) == ".avi"; std::string e = encoder();
+    if (!plain && !e.empty()) { { std::ofstream t(path); if (!t) return false; } std::string safe = "'"; for (char c : path[0] == '-' ? "./" + path : path) safe += c == '\'' ? std::string("'\\''") : std::string(1, c); safe += "'"; std::string q = e == "libx264" ? "-c:v libx264 -preset veryfast -crf 17" : e == "libopenh264" ? "-c:v libopenh264 -b:v 12M" : "-c:v mpeg4 -q:v 2";
+      std::string cmd = "ffmpeg -y -loglevel error -f rawvideo -pix_fmt bgr0 -s " + std::to_string(w) + "x" + std::to_string(h) + " -r " + std::to_string(fps) + " -i - -an -vf scale=out_color_matrix=bt709:out_range=tv,format=yuv420p " + q + " -colorspace bt709 -color_primaries bt709 -color_trc bt709 -movflags +faststart " + safe; pipe = popen(cmd.c_str(), "w"); return pipe; }
+    if (!plain) path = path.substr(0, path.rfind('.')) + ".avi";
+    avi.open(path, std::ios::binary | std::ios::out | std::ios::trunc); if (!avi) return false; header(); return true; }
+  void header() { const uint32_t movi = 4; (void)movi; tag("RIFF"); u32(0); tag("AVI "); tag("LIST"); u32(192); tag("hdrl"); tag("avih"); u32(56); u32(1000000 / fps); u32(0); u32(0); u32(16); u32(frames); u32(0); u32(1); u32(big); u32(w); u32(h); for (int i = 0; i < 4; i++) u32(0); tag("LIST"); u32(116); tag("strl"); tag("strh"); u32(56); tag("vids"); tag("MJPG"); u32(0); u32(0); u32(0); u32(1); u32(fps); u32(0); u32(frames); u32(big); u32(~0u); u32(0); u16(0); u16(0); u16((uint16_t)w); u16((uint16_t)h); tag("strf"); u32(40); u32(40); u32(w); u32(h); u16(1); u16(24); tag("MJPG"); u32(w * h * 3); for (int i = 0; i < 4; i++) u32(0); tag("LIST"); u32(0); tag("movi"); }
+  bool add(const uint32_t* px) { if (bad) return false; if (pipe) { if (fwrite(px, 4, size_t(w) * h, pipe) != size_t(w) * h) bad = true; } else { auto& j = jpg.encode(px, w, h); uint32_t n = (uint32_t)j.size(); index.push_back((uint32_t)avi.tellp() - 220); index.push_back(n); tag("00dc"); u32(n); avi.write((char*)j.data(), n); if (n & 1) avi.put(0); big = std::max(big, n); if (!avi || (uint64_t)avi.tellp() > 1900000000u) bad = true; } frames++; return !bad; }
+  bool close() { if (pipe) { int r = pclose(pipe); pipe = nullptr; return r == 0 && !bad; } if (!avi.is_open()) return false; uint32_t end = (uint32_t)avi.tellp(); tag("idx1"); u32((uint32_t)index.size() * 8); for (size_t i = 0; i < index.size(); i += 2) { tag("00dc"); u32(16); u32(index[i]); u32(index[i + 1]); } uint32_t all = (uint32_t)avi.tellp(); avi.seekp(0); header(); avi.seekp(4); u32(all - 8); avi.seekp(216); u32(end - 220); bool ok = bool(avi); avi.close(); return ok && !bad; }
+  void drop() { close(); std::remove(path.c_str()); }
+  ~Video() { if (pipe) pclose(pipe); }
+};
