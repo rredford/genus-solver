@@ -109,3 +109,7 @@ To untangle a ring, it is shrunk to a rope. A stretch that lies over everything 
 `solver.hpp` is the solver, `rope.hpp` the knot test and the untangling, `fine.hpp` the fine grid and the separate pieces, `stretch.hpp` a fallback that stretches thin parts, `video.hpp` the video files, `browser.hpp` and `files.inc` the file browser and drag and drop, `main.cpp` the window and renderer, `font.h` glyphs of the Inter typeface ([SIL Open Font License 1.1](licenses/Inter-OFL.txt)).
 
 `docs/maze.py` makes test models: a ball with two openings and a random mess of connected tubes inside. It needs Python with numpy, scipy and scikit-image: `python3 docs/maze.py SEED GENUS JUNCTIONS out.stl 0.75`, for example `7 20 21`.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The Inter glyphs in `font.h` are under the [SIL Open Font License 1.1](licenses/Inter-OFL.txt).
