@@ -1,3 +1,5 @@
+# Note this was made entirely by LLM. It have been tested and works well, but be aware.
+
 # Genus solver for X11
 
 ![A chair with four holes turning into a ball with tunnels, then a flat disc](docs/steps.png)
